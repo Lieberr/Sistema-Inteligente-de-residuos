@@ -1,8 +1,647 @@
 generator client {
-  provider = "prisma-client-js"
-  output = "../generated/prisma"
+  provider = "prisma-client"
+  output   = "../generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+enum StatusEmpresa {
+  PENDENTE
+  ATIVA
+  SUSPENSA
+  INATIVA
+}
+
+enum StatusUsuario {
+  ATIVO
+  INATIVO
+  BLOQUEADO
+}
+
+enum StatusAdmin {
+  ATIVO
+  INATIVO
+  BLOQUEADO
+}
+
+enum StatusVinculo {
+  ATIVO
+  INATIVO
+}
+
+enum PerfilEmpresa {
+  GESTOR
+  OPERADOR
+  CONSULTA
+}
+
+enum PerfilConvite {
+  OPERADOR
+  CONSULTA
+}
+
+enum StatusConvite {
+  PENDENTE
+  ACEITO
+  EXPIRADO
+  CANCELADO
+}
+
+enum StatusSolicitacaoEmpresa {
+  PENDENTE
+  EM_ANALISE
+  APROVADA
+  REJEITADA
+}
+
+enum StatusCadastro {
+  ATIVO
+  INATIVO
+}
+
+enum StatusColeta {
+  PLANEJADA
+  EM_ANDAMENTO
+  CONCLUIDA
+  CANCELADA
+}
+
+enum TipoResiduo {
+  RECICLAVEL
+  ORGANICO
+  REJEITO
+  PERIGOSO
+  ELETRONICO
+  OUTRO
+}
+
+enum StatusRegistroResiduo {
+  REGISTRADO
+  VALIDADO
+  CANCELADO
+}
+
+enum MetodoDestinacao {
+  RECICLAGEM
+  COMPOSTAGEM
+  ATERRO
+  COPROCESSAMENTO
+  INCINERACAO
+  REUTILIZACAO
+  OUTRO
+}
+
+enum StatusDestinacao {
+  RASCUNHO
+  PROGRAMADA
+  EM_TRANSITO
+  CONCLUIDA
+  CANCELADA
+}
+
+enum CategoriaOcorrencia {
+  ATRASO_COLETA
+  DIVERGENCIA_PESO
+  DOCUMENTO_AUSENTE
+  PROBLEMA_FROTA
+  SEGURANCA
+  OUTRO
+}
+
+enum PrioridadeOcorrencia {
+  BAIXA
+  MEDIA
+  ALTA
+  CRITICA
+}
+
+enum StatusOcorrencia {
+  ABERTA
+  EM_ANDAMENTO
+  RESOLVIDA
+  CANCELADA
+}
+
+enum TipoArquivo {
+  COMPROVANTE_DESTINACAO
+  TICKET_PESAGEM
+  MANIFESTO_RESIDUOS
+  FOTO
+  OUTRO
+}
+
+enum TipoCustoOperacional {
+  COMBUSTIVEL
+  MANUTENCAO
+  PESSOAL
+  TRANSPORTE
+  DESTINACAO
+  EQUIPAMENTO
+  OUTRO
+}
+
+enum TipoAtorAuditoria {
+  MEMBRO_EMPRESA
+  ADMIN_PLATAFORMA
+  SISTEMA
+}
+
+// Organizacao CLiente. Os dados operacionais sao compartilhados no mesmo banco, mas todas as enteidades operacionais carregam empresaID
+model Empresa {
+  id           String        @id @default(uuid()) @db.Uuid
+  nome         String        @db.VarChar(160)
+  razaoSocial  String?       @map("razao_social") @db.VarChar(200)
+  cnpj         String?       @unique @db.VarChar(14)
+  status       StatusEmpresa @default(PENDENTE)
+  criadoEm     DateTime      @default(now()) @map("criado_em") @db.Timestamptz(6)
+  atualizadoEm DateTime      @updatedAt @map("atualizado_em") @db.Timestamptz(6)
+
+  solicitacaoOrigem  SolicitacaoEmpresa?
+  unidades           UnidadeOperacional[]
+  membros            MembroEmpresa[]
+  convites           ConviteEmpresa[]
+  rotas              Rota[]
+  veiculos           Veiculo[]
+  equipes            Equipe[]
+  coletas            Coleta[]
+  categoriasResiduo  CategoriaResiduo[]
+  registrosResiduo   RegistroResiduo[]
+  transportadores    Transportador[]
+  destinatarios      Destinatario[]
+  destinacoes        Destinacao[]
+  destinacaoItens    DestinacaoItem[]
+  arquivos           Arquivo[]
+  ocorrencias        Ocorrencia[]
+  custosOperacionais CustoOperacional[]
+  auditorias         Auditoria[]
+
+  @@map("empresas")
+}
+
+// Usuario global de autenticacao. A senha deve ser armazenado somente como hash
+// utilizando bcrypt, nunca em texto puro.
+model Usuario {
+  id                String        @id @default(uuid()) @db.Uuid
+  nome              String        @db.VarChar(160)
+  email             String        @unique @db.VarChar(254)
+  senhaHash         String        @map("senha_hash") @db.VarChar(255)
+  status            StatusUsuario @default(ATIVO)
+  emailVerificadoEm DateTime?     @map("email_verificado_em") @db.Timestamptz(6)
+  ultimoAcessoEm    DateTime?     @map("ultimo_acesso_em") @db.Timestamptz(6)
+  criadoEm          DateTime      @default(now()) @map("criado_em") @db.Timestamptz(6)
+  atualizadoEm      DateTime      @updatedAt @map("atualizado_em") @db.Timestamptz(6)
+
+  vinculos MembroEmpresa[]
+
+  @@map("usuarios")
+}
+
+// Administração global da plataforma. Nao e um perfil de uma empresa cliente.
+model AdminPlataforma {
+  id             String      @id @default(uuid()) @db.Uuid
+  nome           String      @db.VarChar(160)
+  email          String      @unique @db.VarChar(254)
+  senhaHash      String      @map("senha_hash") @db.VarChar(255)
+  status         StatusAdmin @default(ATIVO)
+  ultimoAcessoEm DateTime?   @map("ultimo_acesso_em") @db.Timestamptz(6)
+  criadoEm       DateTime    @default(now()) @map("criado_em") @db.Timestamptz(6)
+  atualizadoEm   DateTime    @updatedAt @map("atualizado_em") @db.Timestamptz(6)
+
+  solicitacoesAnalisadas SolicitacaoEmpresa[]
+  auditorias             Auditoria[]          @relation("AuditoriaAdmin")
+
+  @@map("admins_plataforma")
+}
+
+// Solicitacao de entrada antes de existir uma empresa ativa no sistema.
+model SolicitacaoEmpresa {
+  id                  String                   @id @default(uuid()) @db.Uuid
+  nomeEmpresa         String                   @map("nome_empresa") @db.VarChar(160)
+  razaoSocial         String?                  @map("razao_social") @db.VarChar(200)
+  cnpj                String?                  @db.VarChar(14)
+  nomeResponsavel     String                   @map("nome_responsavel") @db.VarChar(160)
+  emailResponsavel    String                   @map("email_responsavel") @db.VarChar(254)
+  telefone            String?                  @db.VarChar(30)
+  mensagem            String?                  @db.Text
+  status              StatusSolicitacaoEmpresa @default(PENDENTE)
+  analisadaPorAdminId String?                  @map("analisada_por_admin_id") @db.Uuid
+  empresaCriadaId     String?                  @unique @map("empresa_criada_id") @db.Uuid
+  analisadaEm         DateTime?                @map("analisada_em") @db.Timestamptz(6)
+  criadaEm            DateTime                 @default(now()) @map("criada_em") @db.Timestamptz(6)
+  atualizadoEm        DateTime                 @updatedAt @map("atualizada_em") @db.Timestamptz(6)
+
+  analisadoPor  AdminPlataforma? @relation(fields: [analisadaPorAdminId], references: [id], onDelete: Restrict)
+  empresaCriada Empresa?         @relation(fields: [empresaCriadaId], references: [id], onDelete: Restrict)
+
+  @@index([status, criadaEm])
+  @@index([cnpj])
+  @@map("solicitacoes_empresa")
+}
+
+model UnidadeOperacional {
+  id        String         @id @default(uuid()) @db.Uuid
+  empresaId String         @map("empresa_id") @db.Uuid
+  codigo    String         @db.VarChar(40)
+  nome      String         @db.VarChar(160)
+  regiao    String?        @db.VarChar(120)
+  status    StatusCadastro @default(ATIVO)
+  criadaEm  DateTime       @default(now()) @map("criada_em") @db.Timestamptz(6)
+
+  empresa            Empresa            @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  membros            MembroEmpresa[]
+  convites           ConviteEmpresa[]
+  rotas              Rota[]
+  equipes            Equipe[]
+  coletas            Coleta[]
+  registrosOrigem    RegistroResiduo[]  @relation("UnidadeOrigemRegistro")
+  ocorrencias        Ocorrencia[]
+  custosOperacionais CustoOperacional[]
+
+  // Chaves compostas usadas para validar que os vinculos pertencema a mesma empresa
+  @@unique([empresaId, id])
+  @@unique([empresaId, codigo])
+  @@index([empresaId, status])
+  @@map("unidades_operacionais")
+}
+
+// Vinculo entre uma contade usuario e uma empresa. O perfil pertence ao vinculo
+// pois o mesmo usuario pode ter papeis diferentes em empresas diferentes
+model MembroEmpresa {
+  id           String        @id @default(uuid()) @db.Uuid
+  empresaId    String        @map("empresa_id") @db.Uuid
+  usuarioId    String        @map("usuario_id") @db.Uuid
+  unidadeId    String?       @map("unidade_id") @db.Uuid
+  perfil       PerfilEmpresa @default(OPERADOR)
+  status       StatusVinculo @default(ATIVO)
+  criadoEm     DateTime      @default(now()) @map("criado_em") @db.Timestamptz(6)
+  atualizadoEm DateTime      @updatedAt @map("atualizado_em") @db.Timestamptz(6)
+
+  empresa               Empresa             @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  usuario               Usuario             @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  unidade               UnidadeOperacional? @relation(fields: [empresaId, unidadeId], references: [empresaId, id], onDelete: Restrict)
+  convitesCriados       ConviteEmpresa[]    @relation("ConviteCriadoPor")
+  coletasCriadas        Coleta[]            @relation("ColetaCriadaPor")
+  registrosCriados      RegistroResiduo[]   @relation("RegistroCriadoPor")
+  arquivosEnviados      Arquivo[]           @relation("ArquivoEnviadoPor")
+  ocorrenciasAtribuidas Ocorrencia[]        @relation("ResponsavelOcorrencia")
+  ocorrenciasCriadas    Ocorrencia[]        @relation("OcorrenciaCriadaPor")
+  auditorias            Auditoria[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, usuarioId])
+  @@index([empresaId, unidadeId, perfil, status])
+  @@map("membros_empresa")
+}
+
+// Convites pendentes nao sao usuarios ativos. O token armazenado é o hash
+model ConviteEmpresa {
+  id                   String        @id @default(uuid()) @db.Uuid
+  empresaId            String        @map("empresa_id") @db.Uuid
+  unidadeId            String?       @map("unidade_id") @db.Uuid
+  convidadoPorMembroId String        @map("convidado_por_membro_id") @db.Uuid
+  nome                 String        @db.VarChar(160)
+  email                String        @db.VarChar(254)
+  cargo                String        @db.VarChar(120)
+  perfil               PerfilConvite
+  tokenHash            String        @unique @map("token_hash") @db.VarChar(255)
+  status               StatusConvite @default(PENDENTE)
+  expiraEm             DateTime      @map("expira_em") @db.Timestamptz(6)
+  aceitoEm             DateTime?     @map("aceito_em") @db.Timestamptz(6)
+  criadoEm             DateTime      @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  empresa      Empresa             @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  unidade      UnidadeOperacional? @relation(fields: [empresaId, unidadeId], references: [empresaId, id], onDelete: Restrict)
+  convidadoPor MembroEmpresa       @relation("ConviteCriadoPor", fields: [empresaId, convidadoPorMembroId], references: [empresaId, id], onDelete: Restrict)
+
+  @@index([empresaId, status, expiraEm])
+  @@index([empresaId, email])
+  @@map("convites_empresa")
+}
+
+model Rota {
+  id          String         @id @default(uuid()) @db.Uuid
+  empresaId   String         @map("empresa_id") @db.Uuid
+  unidadeId   String         @map("unidade_id") @db.Uuid
+  nome        String         @db.VarChar(120)
+  regiao      String         @db.VarChar(120)
+  distanciaKm Decimal?       @map("distancia_km") @db.Decimal(10, 2)
+  status      StatusCadastro @default(ATIVO)
+  criadaEm    DateTime       @default(now()) @map("criada_em") @db.Timestamptz(6)
+
+  empresa Empresa            @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  unidade UnidadeOperacional @relation(fields: [empresaId, unidadeId], references: [empresaId, id], onDelete: Restrict)
+  coletas Coleta[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, unidadeId, id])
+  @@unique([empresaId, unidadeId, nome])
+  @@index([empresaId, status])
+  @@map("rotas")
+}
+
+model Veiculo {
+  id           String         @id @default(uuid()) @db.Uuid
+  empresaId    String         @map("empresa_id") @db.Uuid
+  codigo       String         @db.VarChar(40)
+  placa        String?        @db.VarChar(10)
+  tipo         String         @db.VarChar(80)
+  capacidadeKg Decimal?       @map("capacidade_kg") @db.Decimal(12, 3)
+  status       StatusCadastro @default(ATIVO)
+  criadoEm     DateTime       @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  empresa Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  coletas Coleta[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, codigo])
+  @@unique([empresaId, placa])
+  @@index([empresaId, status])
+  @@map("veiculos")
+}
+
+model Equipe {
+  id        String         @id @default(uuid()) @db.Uuid
+  empresaId String         @map("empresa_id") @db.Uuid
+  unidadeId String         @map("unidade_id") @db.Uuid
+  nome      String         @db.VarChar(120)
+  status    StatusCadastro @default(ATIVO)
+  criadaEm  DateTime       @default(now()) @map("criada_em") @db.Timestamptz(6)
+
+  empresa Empresa            @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  unidade UnidadeOperacional @relation(fields: [empresaId, unidadeId], references: [empresaId, id], onDelete: Restrict)
+  coletas Coleta[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, unidadeId, id])
+  @@unique([empresaId, unidadeId, nome])
+  @@index([empresaId, status])
+  @@map("equipes")
+}
+
+model Coleta {
+  id                String       @id @default(uuid()) @db.Uuid
+  empresaId         String       @map("empresa_id") @db.Uuid
+  unidadeId         String       @map("unidade_id") @db.Uuid
+  rotaId            String?      @map("rota_id") @db.Uuid
+  equipeId          String?      @map("equipe_id") @db.Uuid
+  veiculoId         String?      @map("veiculo_id") @db.Uuid
+  criadaPorMembroId String?      @map("criada_por_membro_id") @db.Uuid
+  codigo            String       @db.VarChar(50)
+  previstaEm        DateTime     @map("prevista_em") @db.Timestamptz(6)
+  iniciadaEm        DateTime?    @map("iniciada_em") @db.Timestamptz(6)
+  concluidaEm       DateTime?    @map("concluida_em") @db.Timestamptz(6)
+  status            StatusColeta @default(PLANEJADA)
+  observacoes       String?      @db.Text
+  criadaEm          DateTime     @default(now()) @map("criada_em") @db.Timestamptz(6)
+  atualizadaEm      DateTime     @updatedAt @map("atualizada_em") @db.Timestamptz(6)
+
+  empresa     Empresa            @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  unidade     UnidadeOperacional @relation(fields: [empresaId, unidadeId], references: [empresaId, id], onDelete: Restrict)
+  rota        Rota?              @relation(fields: [empresaId, unidadeId, rotaId], references: [empresaId, unidadeId, id], onDelete: Restrict)
+  equipe      Equipe?            @relation(fields: [empresaId, unidadeId, equipeId], references: [empresaId, unidadeId, id], onDelete: Restrict)
+  veiculo     Veiculo?           @relation(fields: [empresaId, veiculoId], references: [empresaId, id], onDelete: Restrict)
+  criadaPor   MembroEmpresa?     @relation("ColetaCriadaPor", fields: [empresaId, criadaPorMembroId], references: [empresaId, id], onDelete: Restrict)
+  registros   RegistroResiduo[]
+  ocorrencias Ocorrencia[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, unidadeId, id])
+  @@unique([empresaId, codigo])
+  @@index([empresaId, unidadeId, previstaEm])
+  @@index([empresaId, status])
+  @@map("coletas")
+}
+
+model CategoriaResiduo {
+  id        String         @id @default(uuid()) @db.Uuid
+  empresaId String         @map("empresa_id") @db.Uuid
+  codigo    String         @db.VarChar(40)
+  nome      String         @db.VarChar(120)
+  tipo      TipoResiduo
+  criterio  String?        @db.VarChar(200)
+  descricao String?        @db.Text
+  status    StatusCadastro @default(ATIVO)
+  criadaEm  DateTime       @default(now()) @map("criada_em") @db.Timestamptz(6)
+
+  empresa   Empresa           @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  registros RegistroResiduo[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, codigo])
+  @@index([empresaId, tipo, status])
+  @@map("categorias_residuo")
+}
+
+model RegistroResiduo {
+  id                    String                @id @default(uuid()) @db.Uuid
+  empresaId             String                @map("empresa_id") @db.Uuid
+  coletaId              String?               @map("coleta_id") @db.Uuid
+  unidadeOrigemId       String                @map("unidade_origem_id") @db.Uuid
+  categoriaId           String                @map("categoria_id") @db.Uuid
+  registradoPorMembroId String?               @map("registrado_por_membro_id") @db.Uuid
+  codigo                String                @db.VarChar(50)
+  pesoLiquidoKg         Decimal               @map("peso_liquido_kg") @db.Decimal(12, 3)
+  pesoBrutoKg           Decimal?              @map("peso_bruto_kg") @db.Decimal(12, 3)
+  taraKg                Decimal?              @map("tara_kg") @db.Decimal(12, 3)
+  registradoEm          DateTime              @default(now()) @map("registrado_em") @db.Timestamptz(6)
+  status                StatusRegistroResiduo @default(REGISTRADO)
+  observacoes           String?               @db.Text
+  criadoEm              DateTime              @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  empresa         Empresa            @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  coleta          Coleta?            @relation(fields: [empresaId, coletaId], references: [empresaId, id], onDelete: Restrict)
+  unidadeOrigem   UnidadeOperacional @relation("UnidadeOrigemRegistro", fields: [empresaId, unidadeOrigemId], references: [empresaId, id], onDelete: Restrict)
+  categoria       CategoriaResiduo   @relation(fields: [empresaId, categoriaId], references: [empresaId, id], onDelete: Restrict)
+  registradoPor   MembroEmpresa?     @relation("RegistroCriadoPor", fields: [empresaId, registradoPorMembroId], references: [empresaId, id], onDelete: Restrict)
+  itensDestinacao DestinacaoItem[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, codigo])
+  @@index([empresaId, unidadeOrigemId, registradoEm])
+  @@index([empresaId, categoriaId, registradoEm])
+  @@index([empresaId, status])
+  @@map("registros_residuo")
+}
+
+model Transportador {
+  id             String         @id @default(uuid()) @db.Uuid
+  empresaId      String         @map("empresa_id") @db.Uuid
+  nome           String         @db.VarChar(160)
+  cnpj           String?        @db.VarChar(14)
+  telefone       String?        @db.VarChar(30)
+  tipoTransporte String?        @map("tipo_transporte") @db.VarChar(100)
+  status         StatusCadastro @default(ATIVO)
+  criadoEm       DateTime       @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  empresa     Empresa      @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  destinacoes Destinacao[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, cnpj])
+  @@index([empresaId, nome])
+  @@map("transportadores")
+}
+
+model Destinatario {
+  id                 String         @id @default(uuid()) @db.Uuid
+  empresaId          String         @map("empresa_id") @db.Uuid
+  nome               String         @db.VarChar(160)
+  cnpj               String?        @db.VarChar(14)
+  tipo               String         @db.VarChar(100)
+  localizacao        String?        @db.VarChar(255)
+  capacidadeMensalKg Decimal?       @map("capacidade_mensal_kg") @db.Decimal(12, 3)
+  status             StatusCadastro @default(ATIVO)
+  criadoEm           DateTime       @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  empresa     Empresa      @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  destinacoes Destinacao[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, cnpj])
+  @@index([empresaId, nome])
+  @@map("destinatarios")
+}
+
+model Destinacao {
+  id              String           @id @default(uuid()) @db.Uuid
+  empresaId       String           @map("empresa_id") @db.Uuid
+  transportadorId String?          @map("transportador_id") @db.Uuid
+  destinatarioId  String           @map("destinatario_id") @db.Uuid
+  codigo          String           @db.VarChar(50)
+  metodo          MetodoDestinacao
+  destinadaEm     DateTime?        @map("destinada_em") @db.Timestamptz(6)
+  status          StatusDestinacao @default(RASCUNHO)
+  observacoes     String?          @db.Text
+  criadaEm        DateTime         @default(now()) @map("criada_em") @db.Timestamptz(6)
+  atualizadaEm    DateTime         @updatedAt @map("atualizada_em") @db.Timestamptz(6)
+
+  empresa       Empresa          @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  transportador Transportador?   @relation(fields: [empresaId, transportadorId], references: [empresaId, id], onDelete: Restrict)
+  destinatario  Destinatario     @relation(fields: [empresaId, destinatarioId], references: [empresaId, id], onDelete: Restrict)
+  itens         DestinacaoItem[]
+  arquivos      Arquivo[]
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, codigo])
+  @@index([empresaId, status, destinadaEm])
+  @@index([empresaId, destinatarioId])
+  @@map("destinacoes")
+}
+
+// Tabela de ligação N:N: uma destinação pode receber vários registros e um registro
+// pode ser dividido em mais de uma destinação.
+model DestinacaoItem {
+  id                String   @id @default(uuid()) @db.Uuid
+  empresaId         String   @map("empresa_id") @db.Uuid
+  destinacaoId      String   @map("destinacao_id") @db.Uuid
+  registroResiduoId String   @map("registro_residuo_id") @db.Uuid
+  pesoDestinadoKg   Decimal  @map("peso_destinado_kg") @db.Decimal(12, 3)
+  criadoEm          DateTime @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  empresa         Empresa         @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  destinacao      Destinacao      @relation(fields: [empresaId, destinacaoId], references: [empresaId, id], onDelete: Restrict)
+  registroResiduo RegistroResiduo @relation(fields: [empresaId, registroResiduoId], references: [empresaId, id], onDelete: Restrict)
+
+  @@unique([empresaId, id])
+  @@unique([empresaId, destinacaoId, registroResiduoId])
+  @@index([empresaId, registroResiduoId])
+  @@map("destinacao_itens")
+}
+
+// Os arquivos ficam em storage privado (S3, Cloudinary privado ou equivalente).
+// O PostgreSQL guarda somente os metadados e a chave de armazenamento.
+model Arquivo {
+  id                 String      @id @default(uuid()) @db.Uuid
+  empresaId          String      @map("empresa_id") @db.Uuid
+  destinacaoId       String?     @map("destinacao_id") @db.Uuid
+  enviadoPorMembroId String?     @map("enviado_por_membro_id") @db.Uuid
+  nome               String      @db.VarChar(255)
+  chaveArmazenamento String      @unique @map("chave_armazenamento") @db.VarChar(500)
+  tipoMime           String      @map("tipo_mime") @db.VarChar(150)
+  tipoArquivo        TipoArquivo @default(OUTRO) @map("tipo_arquivo")
+  tamanhoBytes       BigInt?     @map("tamanho_bytes")
+  enviadoEm          DateTime    @default(now()) @map("enviado_em") @db.Timestamptz(6)
+
+  empresa    Empresa        @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  destinacao Destinacao?    @relation(fields: [empresaId, destinacaoId], references: [empresaId, id], onDelete: Restrict)
+  enviadoPor MembroEmpresa? @relation("ArquivoEnviadoPor", fields: [empresaId, enviadoPorMembroId], references: [empresaId, id], onDelete: Restrict)
+
+  @@unique([empresaId, id])
+  @@index([empresaId, destinacaoId])
+  @@index([empresaId, enviadoEm])
+  @@map("arquivos")
+}
+
+model Ocorrencia {
+  id                  String               @id @default(uuid()) @db.Uuid
+  empresaId           String               @map("empresa_id") @db.Uuid
+  unidadeId           String               @map("unidade_id") @db.Uuid
+  coletaId            String?              @map("coleta_id") @db.Uuid
+  responsavelMembroId String?              @map("responsavel_membro_id") @db.Uuid
+  criadaPorMembroId   String?              @map("criada_por_membro_id") @db.Uuid
+  protocolo           String               @db.VarChar(50)
+  titulo              String               @db.VarChar(160)
+  categoria           CategoriaOcorrencia
+  prioridade          PrioridadeOcorrencia @default(MEDIA)
+  descricao           String               @db.Text
+  abertaEm            DateTime             @default(now()) @map("aberta_em") @db.Timestamptz(6)
+  prazoEm             DateTime?            @map("prazo_em") @db.Timestamptz(6)
+  resolvidaEm         DateTime?            @map("resolvida_em") @db.Timestamptz(6)
+  status              StatusOcorrencia     @default(ABERTA)
+  criadaEm            DateTime             @default(now()) @map("criada_em") @db.Timestamptz(6)
+  atualizadaEm        DateTime             @updatedAt @map("atualizada_em") @db.Timestamptz(6)
+
+  empresa     Empresa            @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  unidade     UnidadeOperacional @relation(fields: [empresaId, unidadeId], references: [empresaId, id], onDelete: Restrict)
+  coleta      Coleta?            @relation(fields: [empresaId, unidadeId, coletaId], references: [empresaId, unidadeId, id], onDelete: Restrict)
+  responsavel MembroEmpresa?     @relation("ResponsavelOcorrencia", fields: [empresaId, responsavelMembroId], references: [empresaId, id], onDelete: Restrict)
+  criadaPor   MembroEmpresa?     @relation("OcorrenciaCriadaPor", fields: [empresaId, criadaPorMembroId], references: [empresaId, id], onDelete: Restrict)
+
+  @@unique([empresaId, protocolo])
+  @@index([empresaId, status, prioridade])
+  @@index([empresaId, unidadeId, abertaEm])
+  @@map("ocorrencias")
+}
+
+model CustoOperacional {
+  id          String               @id @default(uuid()) @db.Uuid
+  empresaId   String               @map("empresa_id") @db.Uuid
+  unidadeId   String               @map("unidade_id") @db.Uuid
+  competencia DateTime             @db.Date
+  tipo        TipoCustoOperacional
+  descricao   String?              @db.Text
+  valor       Decimal              @db.Decimal(14, 2)
+  criadoEm    DateTime             @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  empresa Empresa            @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  unidade UnidadeOperacional @relation(fields: [empresaId, unidadeId], references: [empresaId, id], onDelete: Restrict)
+
+  @@index([empresaId, unidadeId, competencia])
+  @@index([empresaId, tipo, competencia])
+  @@map("custos_operacionais")
+}
+
+// Histórico de ações importantes para rastreabilidade e auditoria.
+model Auditoria {
+  id                String            @id @default(uuid()) @db.Uuid
+  empresaId         String            @map("empresa_id") @db.Uuid
+  membroEmpresaId   String?           @map("membro_empresa_id") @db.Uuid
+  tipoAtor          TipoAtorAuditoria @default(SISTEMA) @map("tipo_ator")
+  entidade          String            @db.VarChar(100)
+  entidadeId        String            @map("entidade_id") @db.VarChar(100)
+  acao              String            @db.VarChar(100)
+  descricao         String?           @db.Text
+  dados             Json?
+  criadoEm          DateTime          @default(now()) @map("criado_em") @db.Timestamptz(6)
+  adminPlataformaId String?           @map("admin_plataforma_id") @db.Uuid
+
+  empresa         Empresa          @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  membro          MembroEmpresa?   @relation(fields: [empresaId, membroEmpresaId], references: [empresaId, id], onDelete: Restrict)
+  adminPlataforma AdminPlataforma? @relation("AuditoriaAdmin", fields: [adminPlataformaId], references: [id], onDelete: Restrict)
+
+  @@index([empresaId, entidade, entidadeId])
+  @@index([empresaId, criadoEm])
+  @@map("auditorias")
 }
